@@ -48,3 +48,17 @@ assert s.failure("Session 'qwenstudio' appears to be lost (404/401). Cleaning up
 assert s.failure('getaddrinfo failed')[0]=='network'
 assert s.failure('SSLError unexpected EOF while reading')[0]=='network'
 print('Colab failure classification passed')
+with tempfile.TemporaryDirectory() as d:
+    s.STORE=s.updates.STORE=Path(d)
+    root=Path(d).resolve()
+    for i in range(30):(root/f'page{i}.js').write_text('demo')
+    assert len(s.scan(root,'page',[])[0])==30
+    longfile=root/'large.py'
+    longfile.write_text('x=1\n'*4000+'last = 10\n')
+    w=s.Window();w.root=root;w.confirm=lambda *a:True;w.fresh=True
+    replies=iter(['SEARCH query'+str(i) for i in range(9)]+['READ 4001 large.py','<<<FIND>>>\nlast = 10\n<<<REPLACE>>>\nlast = 11\n<<<END>>>','\n'.join(f'<<<FILE x{i}.py>>>\nx=1\n<<<END>>>' for i in range(14)),'DONE complete'])
+    print(s.agent(f,'test',root,'build',[],True,None))
+    assert len(w.undo)==15 and 'last = 11' in longfile.read_text()
+    w.revert();assert 'last = 10' in longfile.read_text()
+    print('Large files, long runs and multi-file undo passed')
+    w.close()

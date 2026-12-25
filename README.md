@@ -4,13 +4,23 @@ Windows coding assistant with a local Qt interface and a Google Colab backend. S
 
 ## Windows download
 
-[Get the Windows x64 build](https://github.com/AmRohanOnly/Collab-Studio/releases/download/v1.0.2/QwenStudio-Windows.zip)
+[Get the Windows x64 build](https://github.com/AmRohanOnly/Collab-Studio/releases/download/v1.1.0/QwenStudio-Windows.zip)
 
 To build locally on Windows x64 with Python, pip, PowerShell and the .NET Framework compiler installed, run `./make-portable.ps1` from a fresh checkout.
 
 ## Running the app
 
 Extract the Windows ZIP and open QwenStudio.exe. Keep the runtime folder beside the executable. Updates download directly from [AmRohanOnly/Collab-Studio](https://github.com/AmRohanOnly/Collab-Studio) without a GitHub login. Google sign-in is required for Colab.
+
+## Agent workflow
+
+Open a trusted project and enable **Auto-install dependencies** to install root package.json and requirements.txt dependencies before a run and after manifest changes. Studio uses a checksum-pinned private Node runtime for npm and a per-project virtual environment for Python. Python dependencies require a local Python installation with venv. Automatic installation disables npm lifecycle scripts and uses binary Python packages. Inspect project manifests before enabling it.
+
+**Terminal** works independently of Colab. Enter PowerShell commands in the project folder. The shell keeps its own working directory. Choose End shell to stop it. Each model-proposed command runs in a new PowerShell process at the project root after confirmation. You choose whether to share output excerpts. Commands are not sandboxed. Back up your work first.
+
+**Live preview** opens the site in your default browser. Static projects need an index.html in the root. The loopback server reloads the page when loaded assets change. Projects with an npm dev script require approval and support for host and port options, such as Vite or Next.js. Use End preview to shut it down. You can preview manually without connecting a GPU.
+
+The agent pages through project files and can read and patch excerpts of larger files. No fixed step or file count ends a run. Model context and output length, Colab quotas and memory still apply. Repeated identical actions prompt for confirmation. Stop ends the current run and Release GPU frees the remote runtime. Undo restores direct agent edits only. It cannot reverse commands, tests, dependency installation or other side effects.
 
 ## Updates
 

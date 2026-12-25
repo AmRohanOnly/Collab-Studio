@@ -23,7 +23,11 @@ CLI state are local under %LOCALAPPDATA%\QwenStudioDesktop. Chats are plaintext.
 Google's CLI uses your system keyring. The Activity tab shows task errors.
 Ask sends recent messages and attachments. Agent sends ranked source files,
 paths and approved failure output to Google Colab. Filters can miss secrets.
-Agent uses up to 8 steps, 16 context files per turn, and 12 changed files per run.
+Agent reads files in pages without a fixed step or file count. Use Stop to end a run.
+Terminal opens a project PowerShell session. Agent commands require approval.
+Auto-install uses npm and Python requirements.txt. See README.md for details.
+Live preview opens the site locally in your browser. End preview stops the server.
+Undo cannot reverse commands or installed packages.
 Review is the default. Undo applies to the last run during this session only.
 Test commands use the tools installed on your PC and run with your permissions.
 Undo cannot reverse test side effects. Closing the app loses undo history.
