@@ -4,7 +4,7 @@ Windows coding assistant with a local Qt interface and a Google Colab backend. S
 
 ## Windows download
 
-[Get the Windows x64 build](https://github.com/AmRohanOnly/Collab-Studio/releases/download/v1.1.0/QwenStudio-Windows.zip)
+[Get the Windows x64 build](https://github.com/AmRohanOnly/Collab-Studio/releases/download/v1.2.0/QwenStudio-Windows.zip)
 
 To build locally on Windows x64 with Python, pip, PowerShell and the .NET Framework compiler installed, run `./make-portable.ps1` from a fresh checkout.
 
@@ -13,6 +13,10 @@ To build locally on Windows x64 with Python, pip, PowerShell and the .NET Framew
 Extract the Windows ZIP and open QwenStudio.exe. Keep the runtime folder beside the executable. Updates download directly from [AmRohanOnly/Collab-Studio](https://github.com/AmRohanOnly/Collab-Studio) without a GitHub login. Google sign-in is required for Colab.
 
 ## Agent workflow
+
+Choose **Website · build and verify** or ask Run Agent to build a website in Auto mode. Open an empty folder or a small standalone index.html project. One approval enables automatic saving, Vite setup, npm install, an in-memory production build and real Chrome or Edge checks at 1366px and 390px. Studio tries up to three Qwen repairs and checks each result again. Use Live preview to open the passing page. End preview shuts down the server.
+
+Website mode targets self-contained pages up to 15,000 characters. It shares index.html and abbreviated check errors with Colab. Screenshots stay under %LOCALAPPDATA%/QwenStudioDesktop/checks. The browser probe blocks external HTTP requests and exercises selected controls. It cannot judge aesthetics or verify every behavior. The preview opened in your own browser has normal network access. Only use trusted projects. Undo covers source edits, excluding generated npm lockfiles and installed modules. Choose General coding for frameworks, custom Vite configuration, multi-file projects, attachments and custom tests.
 
 Open a trusted project and enable **Auto-install dependencies** to install root package.json and requirements.txt dependencies before a run and after manifest changes. Studio uses a checksum-pinned private Node runtime for npm and a per-project virtual environment for Python. Python dependencies require a local Python installation with venv. Automatic installation disables npm lifecycle scripts and uses binary Python packages. Inspect project manifests before enabling it.
 

@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as d:
  class Fake:
   progress=s.Job(None).progress if False else None
   def check(self):pass
-  def prompt(self,k,*args):return w.apply(*args) if k=='write' else True
+  def prompt(self,k,*args):return w.apply(*args) if k=='write' else ('http://127.0.0.1/' if k=='webserver' else True)
   def emit(self,msg):pass
   def cli(self,*args,code):
    assert 'studio(' in code
@@ -61,4 +61,33 @@ with tempfile.TemporaryDirectory() as d:
     assert len(w.undo)==15 and 'last = 11' in longfile.read_text()
     w.revert();assert 'last = 10' in longfile.read_text()
     print('Large files, long runs and multi-file undo passed')
+    w.close()
+assert s.website_requested(0,'build a website')
+assert not s.website_requested(2,'build a website')
+assert s.website_requested(1,'check and fix')
+assert not s.site_html('<html><body>truncated')
+with tempfile.TemporaryDirectory() as d:
+    root=Path(d).resolve()
+    w=s.Window();w.root=root;w.fresh=True
+    import contextlib
+    with contextlib.ExitStack() as stack:
+        scratch=Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        s.WEBTOOLS=scratch/'tools';s.STORE=scratch
+        chrome=scratch/'Google/Chrome/Application/chrome.exe'
+        chrome.parent.mkdir(parents=True);chrome.touch()
+        stack.enter_context(patch.dict(os.environ,{'ProgramFiles':str(scratch)}))
+        stack.enter_context(patch.object(s,'getnode',lambda j:None))
+        calls=[]
+        def execute(j,folder,cmd):
+            calls.append(cmd[2])
+            if cmd[2]=='check' and calls.count('check')==1:return 1,'ReferenceError: missingFunction'
+            return 0,'ok'
+        stack.enter_context(patch.object(s,'runlocal',execute))
+        replies=iter(['<html><body>Broken</body></html>','<html><body>Repaired</body></html>'])
+        result=s.website_agent(f,'test',root,'make a website',True)
+        assert 'Repairs: 1' in result and calls[-4:]==['build','check','build','check']
+        assert 'Repaired' in (root/'index.html').read_text()
+        w.confirm=lambda *a:True
+        w.revert();assert not (root/'index.html').exists()
+        print('Website setup, check, repair, recheck and undo passed')
     w.close()

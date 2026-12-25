@@ -8,6 +8,10 @@ No VS Code, Python installation or separate notebook is required.
    If resuming a previous session, click Check connection. The session name is qwenstudio.
 3. Qwen loads automatically. Wait for Ready. Initial download is about 8 GB.
 4. Ask a question or open a trusted project and choose Run agent.
+Choose **Website · build and verify** or ask Run Agent to build a website in Auto mode. Open an empty folder or a small standalone index.html project. One approval enables automatic saving, Vite setup, npm install, an in-memory production build and real Chrome or Edge checks at 1366px and 390px. Studio tries up to three Qwen repairs and checks each result again. Use Live preview to open the passing page. End preview shuts down the server.
+
+Website mode targets self-contained pages up to 15,000 characters. It shares index.html and abbreviated check errors with Colab. Screenshots stay under %LOCALAPPDATA%/QwenStudioDesktop/checks. The browser probe blocks external HTTP requests and exercises selected controls. It cannot judge aesthetics or verify every behavior. The preview opened in your own browser has normal network access. Only use trusted projects. Undo covers source edits, excluding generated npm lockfiles and installed modules. Choose General coding for frameworks, custom Vite configuration, multi-file projects, attachments and custom tests.
+
 5. Release GPU before quitting. Stopping a task does not release a runtime.
    Check Google Colab's Manage sessions if the app crashes or a request times out.
    Sign out clears shared CLI credentials on this PC. It does not stop the GPU.
