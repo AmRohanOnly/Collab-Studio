@@ -4,9 +4,9 @@ No VS Code, Python installation or separate notebook is required.
 
 1. Click Sign in with Google. Approve the official Colab CLI in your browser.
    Paste the one-time code from Google into the desktop prompt. Do not share it.
-2. Choose T4 and Connect GPU. Confirm only if you accept Colab usage costs.
-   If resuming a previous session, click Check. The session name is qwenstudio.
-3. Select a model and Load model. Wait for Ready. Initial download is about 8 GB.
+2. Choose T4 and Start Qwen. Confirm only if you accept Colab usage costs.
+   If resuming a previous session, click Check connection. The session name is qwenstudio.
+3. Qwen loads automatically. Wait for Ready. Initial download is about 8 GB.
 4. Ask a question or open a trusted project and choose Run agent.
 5. Release GPU before quitting. Stopping a task does not release a runtime.
    Check Google Colab's Manage sessions if the app crashes or a request times out.

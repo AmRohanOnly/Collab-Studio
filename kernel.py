@@ -1,6 +1,6 @@
 import sys, subprocess, torch, json, base64
 if not torch.cuda.is_available():
-    print("QSTUDIO_NO_CUDA: Choose a Colab GPU runtime in the kernel picker.")
+    print("QSTUDIO_NO_CUDA: Release the CPU runtime and start Qwen with a GPU.")
 else:
     if "model" in globals(): del model
     subprocess.check_call([sys.executable,"-m","pip","install","-q","transformers>=4.52.4","accelerate>=1"])

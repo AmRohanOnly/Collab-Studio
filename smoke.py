@@ -43,3 +43,8 @@ with tempfile.TemporaryDirectory() as d:
  s.QTimer.singleShot(3500,a.quit);a.exec()
  assert w.chats[0][-1]['content']=='hello'
  print('GUI worker and chat passed')
+
+assert s.failure("Session 'qwenstudio' appears to be lost (404/401). Cleaning up.")[0]=='lost'
+assert s.failure('getaddrinfo failed')[0]=='network'
+assert s.failure('SSLError unexpected EOF while reading')[0]=='network'
+print('Colab failure classification passed')

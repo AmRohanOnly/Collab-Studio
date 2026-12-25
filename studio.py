@@ -53,6 +53,41 @@ def parse(text):
     if not matches or re.sub(pattern,'',text,flags=re.M).strip() or len(matches)>12 or len(set(n.lower() for n,t in matches))!=len(matches) or any(not t.strip() or '<<<FILE ' in t for n,t in matches):raise ValueError('No valid complete file set. No changes applied.')
     return matches
 
+def failure(t):
+    if re.search(r"session.{0,100}(not found|appears to be lost|expired)|no (active |such )?session|404/401",t,re.I):
+        return 'lost','Colab session ended. Start Qwen to reconnect. Your message is still here.'
+    if re.search(r'getaddrinfo|name resolution|failed to resolve|NameResolutionError|11001',t,re.I):
+        return 'network','DNS lookup failed. Check internet access, then use Check connection.'
+    if re.search(r'SSLError|unexpected.eof|certificate.verify|TLS|connectionerror|timed out|connection reset',t,re.I):
+        return 'network','Colab connection interrupted. Use Check connection before requesting another GPU.'
+    if re.search(r'invalid_grant|unauthorized|401 client error',t,re.I):return 'auth','Sign in with Google again, then check the session.'
+    if re.search(r'quota|not enough compute|insufficient|resource.exhausted',t,re.I):return 'quota','No GPU capacity or quota available. Check your Colab account.'
+    if 'studio' in t and 'not defined' in t:return 'network','The kernel restarted. Start Qwen to load the model again.'
+    return 'other',next((line.strip()[:185] for line in reversed(t.splitlines()) if line.strip()),'Operation failed')
+
+def remote(job,name,repo=None,gpu=None):
+    job.progress.emit('Checking your Colab session…')
+    try:job.cli('status','-s',name)
+    except ValueError as e:
+        if failure(str(e))[0]!='lost':raise
+        if not gpu:return 'offline','No active Studio runtime. Select Start Qwen.'
+        job.progress.emit('Requesting '+gpu+' from Colab…')
+        job.cli('new','-s',name,'--gpu',gpu)
+    job.progress.emit('Confirming GPU and model in the remote kernel…')
+    probe="""import torch
+print('QS_DEVICE',torch.cuda.get_device_name() if torch.cuda.is_available() else 'CPU')
+print('QS_MODEL',globals().get('REPO','') if callable(globals().get('studio')) and 'model' in globals() else '')"""
+    result=job.cli('exec','-s',name,code=probe)
+    device=re.search(r'QS_DEVICE ([^\r\n]+)',result)
+    if not device or device[1].strip()=='CPU':raise ValueError('No GPU detected. Release this runtime and start a GPU session.')
+    if repo and 'QS_MODEL '+repo in result:return 'ready',device[1].strip()
+    if not gpu:return 'connected',device[1].strip()
+    job.progress.emit('Loading Qwen on '+device[1].strip()+' · first download about 8 GB')
+    script='REPO='+repr(repo)+'\n'+(HERE/'kernel.py').read_text('utf8')
+    out=job.cli('exec','-s',name,code=script)
+    if 'STUDIO_READY' not in out:raise ValueError('Model not ready. '+out[-450:])
+    return 'ready',device[1].strip()
+
 class Job(QThread):
     ask=Signal(object)
     progress=Signal(str)
@@ -71,6 +106,13 @@ class Job(QThread):
         try:self.result.emit((True,self.fn(self)))
         except Exception as e:self.result.emit((False,'Stopped' if self.stopped else str(e)[:1600]))
     def cli(self,*args,code=None):
+        for attempt in range(3):
+            try:return self.once(*args,code=code)
+            except ValueError as e:
+                if args[0] not in ('status','sessions','whoami') or failure(str(e))[0]!='network' or attempt==2:raise
+                self.progress.emit('Connection interrupted · retrying check '+str(attempt+1)+'/2')
+                self.msleep(1000*(attempt+1));self.check()
+    def once(self,*args,code=None):
         self.check()
         with tempfile.TemporaryDirectory() as td:
             cmd=[str(PY),'-X','utf8','-B','-u',str(HERE/'bridge.py'),*args]
@@ -92,7 +134,7 @@ class Job(QThread):
                     if '%' in t and 'https:' not in t and len(t)<150:self.progress.emit(t)
                 out='\n'.join(lines)
                 self.check()
-                if p.wait()!=0:
+                if p.wait()!=0 or 'appears to be lost (404/401)' in out:
                     msg=re.sub(r'https?://\S+','[URL]',out[-1300:])
                     raise ValueError(msg or 'Colab command failed')
                 return out
@@ -152,8 +194,8 @@ def agent(job,session,root,task,pins,auto,test):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('Qwen Studio   /   Desktop')
-        self.resize(1210,785);self.setMinimumSize(940,640)
+        self.setWindowTitle('Collab Studio   ·   Qwen')
+        self.resize(1190,720);self.setMinimumSize(950,605);self.connected=False;self.device=''
         self.root=None;self.pins=[];self.worker=None;self.undo={};self.session='qwenstudio';self.ready=False
         self.record=STORE/'desktop.json'
         self.state={'chats':[[]],'active':False}
@@ -173,7 +215,7 @@ class Window(QMainWindow):
         def panel(width=0):
             p=QFrame();p.setObjectName('side' if width else 'main')
             if width:p.setFixedWidth(width)
-            grid.addWidget(p,0 if width else 1);v=QVBoxLayout(p);v.setContentsMargins(17,21,17,18);v.setSpacing(10);return v
+            grid.addWidget(p,0 if width else 1);v=QVBoxLayout(p);v.setContentsMargins(16,16,16,14);v.setSpacing(7);return v
         def label(l,t,style='tag'):
             b=QLabel(t);b.setObjectName(style);b.setWordWrap(True);b.setTextFormat(Qt.PlainText);l.addWidget(b);return b
         def row(l):
@@ -182,8 +224,8 @@ class Window(QMainWindow):
             b=QPushButton(t);b.setObjectName(style);b.setCursor(Qt.PointingHandCursor);b.clicked.connect(lambda:fn());l.addWidget(b);return b
         def combo(l,opts):
             c=QComboBox();c.addItems(opts);l.addWidget(c);return c
-        left=panel(226);main=panel();right=panel(260)
-        label(left,'◈  QWEN STUDIO','brand');label(left,'DESKTOP    /    01','muted')
+        left=panel(215);main=panel();right=panel(251)
+        label(left,'◈  Collab Studio','brand')
         button(left,'＋   New conversation',self.new,'primary')
         label(left,'RECENT CHATS')
         self.recent=QListWidget();left.addWidget(self.recent,2);self.recent.currentRowChanged.connect(self.switch)
@@ -193,30 +235,32 @@ class Window(QMainWindow):
         self.tree=QTreeView();self.tree.setHeaderHidden(True);left.addWidget(self.tree,3)
         self.tree.doubleClicked.connect(self.pin)
         label(left,'Double-click a file to attach it.','muted')
-        bar=row(main);label(bar,'Workspace','title');bar.addStretch();button(bar,'Undo run',self.revert);button(bar,'Stop',self.stop)
+        bar=row(main);self.heading=label(bar,'Workspace','title');bar.addStretch();button(bar,'Undo run',self.revert);self.cancelButton=button(bar,'Stop',self.stop)
         self.tabs=QTabWidget();main.addWidget(self.tabs,1)
         self.chat=QTextBrowser();self.chat.setOpenLinks(False);self.tabs.addTab(self.chat,'Conversation')
         self.activity=QPlainTextEdit();self.activity.setReadOnly(True);self.tabs.addTab(self.activity,'Activity')
         self.status=label(main,'Connect Google Colab to get started.','status');self.status.setMaximumHeight(55)
         self.input=QPlainTextEdit();self.input.setPlaceholderText('Ask Qwen or describe a project change…');self.input.setFixedHeight(112);main.addWidget(self.input)
-        actions=row(main);button(actions,'Attach',self.attach);button(actions,'Clear files',self.clear);actions.addStretch();button(actions,'Ask',self.ask);button(actions,'Run agent  →',self.runagent,'primary')
+        actions=row(main);button(actions,'Attach',self.attach);button(actions,'Clear files',self.clear);actions.addStretch();self.askButton=button(actions,'Ask',self.ask);self.agentButton=button(actions,'Run agent  →',self.runagent,'primary')
         self.files=label(main,'No files attached','muted')
-        label(right,'COMPUTE','tag');label(right,'Google Colab','title')
-        self.identity=label(right,'Sign in through your browser.','muted')
-        button(right,'Sign in with Google',self.signin,'blue')
-        button(right,'Sign out',self.logout)
+        label(right,'Google Colab','title');self.badge=label(right,'○  Offline','status')
+        self.identity=label(right,'Uses your saved Google login','muted')
+        self.signButton=button(right,'Sign in with Google',self.signin,'blue')
+        self.outButton=button(right,'Sign out',self.logout);self.outButton.hide()
         label(right,'GPU RUNTIME')
         self.gpu=combo(right,['T4','L4','A100'])
-        button(right,'Connect GPU',self.connectgpu,'primary')
-        h=row(right);button(h,'Check',self.checkgpu);button(h,'Release GPU',self.release)
+
         label(right,'MODEL')
         self.model=combo(right,['Qwen3 4B  ·  Community','Qwen3 4B  ·  Official'])
         self.model.currentIndexChanged.connect(self.invalidate)
-        button(right,'Load model',self.load)
+        self.startButton=button(right,'Start Qwen',self.connectgpu,'primary')
+        self.checkButton=button(right,'Check connection',self.checkgpu)
+        self.releaseButton=button(right,'Release GPU',self.release)
+        self.spinner=QProgressBar();self.spinner.setRange(0,0);self.spinner.setFixedHeight(3);right.addWidget(self.spinner)
         label(right,'AGENT SETTINGS')
         self.auto=QCheckBox('Auto-save changes');right.addWidget(self.auto)
         self.tests=combo(right,['No tests','Python unittest','Python pytest','Node tests','npm test','Flutter test'])
-        label(right,'Agent reads selected project files and sends them to Colab. Test runs require approval.','muted')
+        label(right,'Selected files go to Colab. Approve tests before they run.','muted')
         right.addStretch()
         self.updateLabel=label(right,'','muted')
         button(right,'Check for updates',updates.check)
@@ -225,9 +269,14 @@ class Window(QMainWindow):
         self.tick.start(800)
         self.updateTimer=QTimer(self);self.updateTimer.timeout.connect(updates.check);self.updateTimer.start(6*3600000)
         QTimer.singleShot(1600,updates.check)
-        label(right,'Release the GPU when finished. An idle session can consume units.','muted')
+        self.sync()
         self.render()
-        if self.state['active']:self.note('Previous GPU session may still be active. Click Check or Release GPU.')
+        self.sendShortcut=QShortcut(QKeySequence('Ctrl+Return'),self)
+        self.sendShortcut.activated.connect(self.askButton.click)
+        self.input.setPlaceholderText('Ask about your code or describe an edit…   Ctrl+Enter to ask')
+        if self.state['active']:
+            self.note('Checking previous GPU session…')
+            QTimer.singleShot(400,lambda: self.checkgpu() if self.isVisible() and not self.worker else None)
     def persist(self):
         if self.record.exists():
             try:updates.backup()
@@ -239,7 +288,7 @@ class Window(QMainWindow):
         self.recent.setCurrentRow(self.index);self.recent.blockSignals(False)
         c=self.chats[self.index];self.chat.clear()
         if not c:
-            self.chat.setHtml('<br><br><p style="color:#6de1bf;font-size:13px">QWEN  /  CODE</p><h1>What shall we build?</h1><p>Open a local folder, sign in with Google and connect a GPU. Load Qwen, then choose a mode.</p><br><h3>Ask</h3><p>Discuss code or explain attached files.</p><h3>Run agent</h3><p>Search your project, propose changes and repair failing tests.</p>')
+            self.chat.setHtml('<br><p style="color:#91a6c4">COLLAB STUDIO &nbsp; / &nbsp; QWEN</p><h1>Start with a project</h1><p>Choose <b>Start Qwen</b> to check Colab and load your model. A saved Google login works automatically.</p><br><h3 style="color:#7be0c1">Ask</h3><p>Attach a file and ask “How does this work?”</p><h3 style="color:#7be0c1">Run agent</h3><p>Open a folder and describe a change. Review the proposed edits before saving.</p>')
         for m in c:
             self.chat.append('<br><b style="color:#78ddc2">'+('YOU' if m['role']=='user' else 'QWEN')+'</b><br>')
             self.chat.moveCursor(QTextCursor.End);self.chat.insertPlainText(m['content']+'\n')
@@ -251,7 +300,9 @@ class Window(QMainWindow):
         if self.worker:self.render();return
         self.index=i;self.clear();self.render()
     def new(self):
-        self.idle();self.chats.insert(0,[]);self.index=0;self.clear();self.render();self.persist()
+        self.idle()
+        if [] not in self.chats:self.chats.insert(0,[])
+        self.index=self.chats.index([]);self.clear();self.render();self.persist()
     def delete(self):
         self.idle()
         if self.confirm('Delete conversation?','Remove this local chat?'):
@@ -259,7 +310,7 @@ class Window(QMainWindow):
             if not self.chats:self.chats.append([])
             self.index=0;self.render();self.persist()
     def note(self,t):
-        self.status.setText(t[:135]);self.activity.appendPlainText(t)
+        self.status.setText(t[:135]);self.activity.appendPlainText(QTime.currentTime().toString('hh:mm:ss')+'   '+t)
     def confirm(self,title,text):
         box=QMessageBox(self);box.setWindowTitle(title);box.setTextFormat(Qt.PlainText)
         box.setText(text);box.setStandardButtons(QMessageBox.Yes|QMessageBox.No);box.setDefaultButton(QMessageBox.No)
@@ -267,7 +318,7 @@ class Window(QMainWindow):
     def openproject(self):
         self.idle();d=QFileDialog.getExistingDirectory(self,'Open trusted project')
         if not d:return
-        self.root=Path(d).resolve();self.folder.setText(self.root.name[:24]);self.clear()
+        self.heading.setText(Path(d).name[:26]);self.root=Path(d).resolve();self.folder.setText(self.root.name[:24]);self.clear()
         self.fs=QFileSystemModel(self);self.fs.setRootPath(d);self.tree.setModel(self.fs);self.tree.setRootIndex(self.fs.index(d))
         for i in range(1,4):self.tree.hideColumn(i)
         self.new()
@@ -284,14 +335,32 @@ class Window(QMainWindow):
         if self.root:
             for f in QFileDialog.getOpenFileNames(self,'Source files',str(self.root))[0]:self.add(Path(f))
     def start(self,msg,fn,done):
-        self.idle();self.note(msg);self.worker=j=Job(fn);self.done=done
+        self.idle();self.note(msg);self.worker=j=Job(fn);self.done=done;self.sync()
         j.ask.connect(self.handle);j.progress.connect(self.note);j.result.connect(self.finish);j.start()
     def finish(self,pair):
         ok,value=pair;self.worker.wait();self.worker.deleteLater();self.worker=None
-        if ok:self.done(value)
-        else:
-            if re.search('session not found|no session|no active sessions|no such session',value,re.I):self.active(False);self.invalidate()
-            self.note('Task ended · '+value);self.tabs.setCurrentIndex(1)
+        try:
+            if ok:self.done(value)
+            else:
+                kind,msg=failure(value)
+                if kind in ('lost','auth','network','quota') or value=='Stopped':
+                    self.ready=False;self.connected=False
+                if kind=='lost':self.active(False)
+                if not self.ready and not self.chats[self.index]:self.render()
+                if kind=='auth':self.signButton.show()
+                self.note(msg)
+                if kind=='other' and value!=msg:self.activity.appendPlainText(value[-900:])
+        finally:self.sync()
+    def sync(self):
+        idle=self.worker is None
+        self.badge.setText('◌  Working…' if not idle else '●  Ready  ·  '+self.device if self.ready else '●  '+self.device+'  ·  Load model' if self.connected else '○  Check runtime' if self.state['active'] else '○  Disconnected')
+        self.spinner.setVisible(not idle)
+        self.cancelButton.setEnabled(not idle)
+        for b in [self.checkButton,self.signButton,self.outButton,self.releaseButton,self.model]:b.setEnabled(idle)
+        self.startButton.setEnabled(idle and not self.ready)
+        self.startButton.setText('Model ready' if self.ready else 'Load Qwen' if self.connected else 'Start Qwen')
+        self.gpu.setEnabled(idle and not self.connected)
+        for b in [self.askButton,self.agentButton]:b.setEnabled(idle and self.ready)
     def stop(self):
         if self.worker:
             if self.status.text().startswith('Requesting '):self.active(True)
@@ -314,35 +383,43 @@ class Window(QMainWindow):
         def done(out):
             m=re.search(r'Email:\s*([^\n]+)',out)
             self.identity.setText(m[1] if m and '@' in m[1] else 'Google account connected')
-            self.note('Signed in. Connect a GPU or check a previous session.')
+            self.signButton.hide();self.outButton.show();self.note('Signed in. Select Start Qwen to connect and load the model.')
         self.start('Opening Google authorization…',lambda j:j.cli('whoami'),done)
     def logout(self):
         if self.state['active'] and not self.confirm('Check your runtime','Sign out without releasing? A running GPU may continue consuming units.'):return
         if self.confirm('Sign out?','Clear the shared Colab CLI sign-in on this PC?'):
-            self.start('Signing out…',lambda j:j.cli('logout'),lambda out:(self.identity.setText('Signed out'),self.invalidate(),self.note('Signed out')))
+            self.start('Signing out…',lambda j:j.cli('logout'),lambda out:(self.identity.setText('Signed out'),self.signButton.show(),self.outButton.hide(),self.disconnected(),self.note('Signed out')))
     def active(self,v):
         self.state['active']=v;self.persist()
+    def disconnected(self):
+        self.connected=self.ready=False;self.active(False);self.sync()
+    def verified(self,result):
+        state,device=result
+        self.device=device
+        self.connected=state!='offline';self.ready=state=='ready'
+        self.active(self.connected)
+        if self.connected:
+            self.signButton.hide();self.outButton.show();self.identity.setText('Google account connected')
+        if self.ready and not self.chats[self.index]:
+            self.chat.setHtml('<br><p style="color:#7be0c1">CONNECTED</p><h1>Qwen is ready</h1><p>Send a message below, or open a folder and describe a code change.</p>')
+        self.note('Ready on '+device+'. Ask a question or open a project.' if self.ready else 'GPU connected. Select Load Qwen.' if self.connected else device)
+        if self.ready:self.tabs.setCurrentIndex(0);self.input.setFocus()
+        self.sync()
     def connectgpu(self):
-        self.idle()
-        if self.state['active'] and not self.confirm('Previous connection','Check the previous session before starting another. Request the same session name again if it has expired?'):return
-        gpu=self.gpu.currentText()
-        if self.confirm('Start '+gpu+'?','This requests a new Colab runtime and may consume paid compute units. Availability depends on your Google account.'):
-            self.invalidate();self.start('Requesting '+gpu+'…',lambda j:j.cli('new','-s',self.session,'--gpu',gpu),lambda out:(self.active(True),self.note('Runtime allocated. Click Load model.\n'+out[-450:])))
+        self.idle();gpu=self.gpu.currentText();repo=MODELS[self.model.currentIndex()]
+        if self.confirm('Start Qwen','Reuse the existing runtime or request one '+gpu+' if none exists? A new runtime may consume paid compute units. Release it when finished.'):
+            self.ready=False;self.active(True)
+            self.start('Checking Colab…',lambda j:remote(j,self.session,repo,gpu),self.verified)
     def checkgpu(self):
-        def done(out):self.active(True);self.note(out[-650:])
-        self.start('Checking qwenstudio runtime…',lambda j:j.cli('status','-s',self.session),done)
+        self.idle();repo=MODELS[self.model.currentIndex()];self.ready=False
+        self.start('Checking Colab…',lambda j:remote(j,self.session,repo),self.verified)
     def release(self):
+        self.idle()
         if self.confirm('Release GPU?','Stop the qwenstudio runtime and discard its remote memory?'):
-            self.start('Releasing GPU…',lambda j:j.cli('stop','-s',self.session),lambda out:(self.active(False),self.invalidate(),self.note('Runtime released.')))
-    def invalidate(self,*_):self.ready=False
-    def load(self):
-        self.idle();self.invalidate();index=self.model.currentIndex()
-        script='REPO='+repr(MODELS[index])+'\n'+(HERE/'kernel.py').read_text('utf8')
-        def done(out):
-            if 'STUDIO_READY' not in out:raise ValueError('Model not ready. '+out[-400:])
-            self.ready=index==self.model.currentIndex();self.active(True)
-            self.note('Ready · '+out.split('STUDIO_READY')[-1].strip()[:60] if self.ready else 'Selection changed. Reload model.')
-        self.start('Loading Qwen on Colab. First download is about 8 GB…',lambda j:j.cli('exec','-s',self.session,code=script),done)
+            self.ready=False
+            self.start('Releasing GPU…',lambda j:j.cli('stop','-s',self.session),lambda out:(self.disconnected(),self.note('Runtime released.')))
+    def invalidate(self,*_):
+        self.ready=False;self.sync()
     def request(self):
         self.idle()
         if not self.ready:raise ValueError('Connect a GPU and load Qwen first.')
@@ -424,8 +501,8 @@ QLabel#brand{font:700 14pt 'Segoe UI';color:#77e4c6}
 QLabel#title{font:600 16pt 'Segoe UI';color:#f5f7fc}
 QLabel#status{color:#78ddc2}
 QLabel#muted{font:9pt 'Segoe UI';color:#a5b3c9}
-QPushButton,QComboBox{background:#253145;border:1px solid #34435b;border-radius:7px;padding:8px 9px}
-QPushButton:hover{background:#354663}
+QPushButton,QComboBox{background:#253145;border:1px solid #34435b;border-radius:7px;padding:6px 9px}
+QPushButton:disabled,QPushButton#primary:disabled{color:#8493a8;background:#202936;border:1px solid #29364a} QProgressBar::chunk{background:#7be0c1} QPushButton:hover{background:#354663}
 QPushButton#primary{background:#7be0c1;color:#092b26;font-weight:600;border:0}
 QPushButton#blue{background:#bfd5ff;color:#122b55;font-weight:600;border:0}
 QPushButton#primary:hover,QPushButton#blue:hover{background:#edfafa}

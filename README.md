@@ -4,7 +4,7 @@ Windows coding assistant with a local Qt interface and a Google Colab backend. S
 
 ## Windows download
 
-[Get the Windows x64 build](https://github.com/AmRohanOnly/Collab-Studio/releases/download/v1.0.1/QwenStudio-Windows.zip)
+[Get the Windows x64 build](https://github.com/AmRohanOnly/Collab-Studio/releases/download/v1.0.2/QwenStudio-Windows.zip)
 
 To build locally on Windows x64 with Python, pip, PowerShell and the .NET Framework compiler installed, run `./make-portable.ps1` from a fresh checkout.
 
