@@ -1,0 +1,35 @@
+QWEN STUDIO DESKTOP  |  Windows x64 preview
+Keep this folder together. Extract the ZIP before starting QwenStudio.exe.
+No VS Code, Python installation or separate notebook is required.
+
+1. Click Sign in with Google. Approve the official Colab CLI in your browser.
+   Paste the one-time code from Google into the desktop prompt. Do not share it.
+2. Choose T4 and Connect GPU. Confirm only if you accept Colab usage costs.
+   If resuming a previous session, click Check. The session name is qwenstudio.
+3. Select a model and Load model. Wait for Ready. Initial download is about 8 GB.
+4. Ask a question or open a trusted project and choose Run agent.
+5. Release GPU before quitting. Stopping a task does not release a runtime.
+   Check Google Colab's Manage sessions if the app crashes or a request times out.
+   Sign out clears shared CLI credentials on this PC. It does not stop the GPU.
+
+The bundled Google Colab CLI 0.8.1 is experimental on Windows.
+Google officially supports Linux and macOS. GPU access depends on your account,
+quota and availability. The CLI may not have the same access as browser Colab.
+See https://github.com/googlecolab/google-colab-cli
+See https://research.google.com/colaboratory/faq.html
+
+Only open trusted folders. Commit or back up changes first. Chat history and
+CLI state are local under %LOCALAPPDATA%\QwenStudioDesktop. Chats are plaintext.
+Google's CLI uses your system keyring. The Activity tab shows task errors.
+Ask sends recent messages and attachments. Agent sends ranked source files,
+paths and approved failure output to Google Colab. Filters can miss secrets.
+Agent uses up to 8 steps, 16 context files per turn, and 12 changed files per run.
+Review is the default. Undo applies to the last run during this session only.
+Test commands use the tools installed on your PC and run with your permissions.
+Undo cannot reverse test side effects. Closing the app loses undo history.
+
+This personal preview includes Python 3.12, Qt for Python (PySide6 Essentials),
+Google Colab CLI and dependencies. See runtime for licenses and package metadata.
+Qt for Python source and license information https://www.qt.io/qt-for-python
+Model information https://huggingface.co/huihui-ai/Huihui-Qwen3-4B-Instruct-2507-abliterated
+Official model https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507
